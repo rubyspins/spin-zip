@@ -7,6 +7,7 @@ require_relative "spin_zip/errors"
 require_relative "spin_zip/format"
 require_relative "spin_zip/dos_time"
 require_relative "spin_zip/path_guard"
+require_relative "spin_zip/part_file"
 require_relative "spin_zip/entry"
 require_relative "spin_zip/writer"
 require_relative "spin_zip/central_directory"
@@ -17,7 +18,7 @@ module SpinZip
     raise ArgumentError, "SpinZip.write requires a block" unless block_given?
     raise ArgumentError, "path must be a String" unless path.is_a?(String)
 
-    File.open(path, "wb") do |file|
+    PartFile.replace(path) do |file|
       writer = Writer.new(file)
       yield writer
       writer.finish
@@ -52,11 +53,19 @@ module SpinZip
   end
 
   def self.open_source(source, limits)
-    return Reader.new(file: File.open(source, "rb"), ownership: :owned, limits:) if source.is_a?(String)
+    return open_path(source, limits) if source.is_a?(String)
     return Reader.new(file: source, ownership: :borrowed, limits:) if source.is_a?(File)
     return Reader.new(buffer: source.string.to_s.b, ownership: :buffer, limits:) if source.is_a?(StringIO) # strict: allow StringIO#string
 
     raise ArgumentError, "source must be a file path String, File, or StringIO"
+  end
+
+  def self.open_path(path, limits)
+    file = File.open(path, "rb") # rubocop:disable Style/FileOpen -- the reader closes it
+    Reader.new(file:, ownership: :owned, limits:)
+  rescue StandardError
+    file&.close
+    raise
   end
 
   def self.open_buffer(
@@ -84,5 +93,5 @@ module SpinZip
     [max_entries, max_uncompressed_bytes, max_ratio]
   end
 
-  private_class_method :validate_limits, :open_source
+  private_class_method :validate_limits, :open_source, :open_path
 end

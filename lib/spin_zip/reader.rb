@@ -3,6 +3,7 @@
 
 require "fileutils"
 require "zlib"
+require_relative "part_file"
 
 module SpinZip
   class StreamState
@@ -23,6 +24,7 @@ module SpinZip
     DEFAULT_MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
     DEFAULT_MAX_RATIO = 100
     STORED_CHUNK_SIZE = 16_384
+    RATIO_FREE_BYTES = 1024 * 1024 # below this, no ratio makes a bomb: blank text easily reaches 200:1
     SMALL_BUDGET_BYTES = 262_144
     SMALL_INFLATE_SLICE = 64
     NORMAL_INFLATE_SLICE = 256
@@ -79,7 +81,8 @@ module SpinZip
       raise ArgumentError, "dest_dir must be a String" unless dest_dir.is_a?(String)
 
       targets = validate_extract_targets(dest_dir)
-      FileUtils.mkdir_p(dest_dir)
+      FileUtils.mkdir_p(File.expand_path(dest_dir))
+      targets.each { |target| PathGuard.refuse_links(dest_dir, target) }
       remaining = max_uncompressed_bytes
       idx = 0
       while idx < @entries.length
@@ -159,10 +162,19 @@ module SpinZip
       vals = CentralDirectory.unpack_ints(header.unpack(Format::LOCAL_PACK))
       raise FormatError, "invalid local file header signature for #{entry.name}" unless vals[0] == Format::LOCAL_HEADER_SIG
 
-      data_offset = entry.local_header_offset + Format::LOCAL_HEADER_SIZE + (vals[9] || 0) + (vals[10] || 0)
+      data_offset = check_local_name(entry, vals[9] || 0) + (vals[10] || 0)
       raise FormatError, "entry data extends past end of archive for #{entry.name}" if data_offset + entry.compressed_size > @total_size
 
       data_offset
+    end
+
+    # Both headers have to name the same file, or tools would disagree about what is inside.
+    # Returns where the name ends.
+    def check_local_name(entry, length)
+      start = entry.local_header_offset + Format::LOCAL_HEADER_SIZE
+      return start + length if read_slice(start, length) == entry.name.b
+
+      raise FormatError, "local header has another name than #{entry.name}"
     end
 
     def decompress_entry(entry, data_offset, state, &)
@@ -214,14 +226,23 @@ module SpinZip
       pos = 0
       while pos < comp_size
         remaining = comp_size - pos
-        len = remaining < slice_size ? remaining : slice_size
-        slice = read_slice(offset + pos, len)
-        pos += len
-        inflater.inflate(slice) do |raw|
+        block = read_slice(offset + pos, remaining < STORED_CHUNK_SIZE ? remaining : STORED_CHUNK_SIZE)
+        pos += block.bytesize
+        inflate_block(inflater, block, slice_size, state) { |chunk| yield chunk }
+      end
+      nil
+    end
+
+    # Small slices, so that a bomb is noticed before it has grown far.
+    def inflate_block(inflater, block, slice_size, state)
+      at = 0
+      while at < block.bytesize
+        inflater.inflate(block.byteslice(at, slice_size) || "") do |raw|
           chunk = raw.to_s.b
           record_chunk(chunk, state)
           yield chunk
         end
+        at += slice_size
       end
       nil
     end
@@ -238,7 +259,7 @@ module SpinZip
       raise LimitExceededError, "uncompressed size exceeds limit (#{max_bytes} bytes)" if uncomp_bytes > max_bytes
       return if max_ratio <= 0 || uncomp_bytes <= 0
       raise FormatError, "invalid compressed size 0 for non-empty entry" if comp_size <= 0
-      return if uncomp_bytes <= comp_size * max_ratio
+      return if uncomp_bytes <= RATIO_FREE_BYTES || uncomp_bytes <= comp_size * max_ratio
 
       raise LimitExceededError, "compression ratio exceeds limit (#{max_ratio}:1)"
     end
@@ -252,16 +273,31 @@ module SpinZip
 
     def validate_extract_targets(dest_dir)
       seen = {}
-      @entries.map do |entry|
+      targets = @entries.map do |entry|
         raise UnsafePathError, "refusing to extract symlink: #{entry.name}" if entry.symlink?
 
         target = PathGuard.safe_extract_path(dest_dir, entry.name)
         key = target.downcase
-        raise UnsafePathError, "duplicate or case-colliding entry path: #{entry.name}" if seen[key]
+        raise UnsafePathError, "duplicate or case-colliding entry path: #{entry.name}" if seen.key?(key)
 
-        seen[key] = true
+        seen[key] = entry.directory?
         target
       end
+      targets.each { |target| refuse_file_as_directory(dest_dir, target, seen) }
+      targets
+    end
+
+    # An archive with both a and a/b, where a is a file.
+    def refuse_file_as_directory(dest_dir, target, seen)
+      base = File.expand_path(dest_dir)
+      current = File.dirname(target)
+      while current.bytesize > base.bytesize
+        is_directory = seen.fetch(current.downcase, true)
+        raise UnsafePathError, "entry path is both a file and a directory: #{current}" unless is_directory
+
+        current = File.dirname(current)
+      end
+      nil
     end
 
     def extract_one(entry, target, remaining, max_ratio)
@@ -276,13 +312,10 @@ module SpinZip
 
     def write_extracted_file(entry, target, remaining, max_ratio)
       written = 0
-      File.open(target, "wb") do |file|
+      PartFile.replace(target) do |file|
         written = stream_entry(entry, remaining, max_ratio) { |chunk| file.write(chunk) }
       end
       written
-    rescue Error
-      FileUtils.rm_f(target)
-      raise
     end
   end
 end

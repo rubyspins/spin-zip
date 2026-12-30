@@ -7,7 +7,7 @@ module SpinZip
     MAX_YEAR = 2107
 
     def self.encode(time)
-      utc = time.utc
+      utc = time.getutc # not utc, which would change the caller's Time
       year = clamp_year(utc.year)
       dos_time = ((utc.hour & 0x1F) << 11) | ((utc.min & 0x3F) << 5) | ((utc.sec / 2) & 0x1F)
       dos_date = (((year - MIN_YEAR) & 0x7F) << 9) | ((utc.month & 0x0F) << 5) | (utc.day & 0x1F)

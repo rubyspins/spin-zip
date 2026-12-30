@@ -39,13 +39,16 @@ SpinZip.open_buffer(archive) { |zip| zip.read("hello.txt") } # => "world"
 ## Security defaults
 
 - **Zip-slip & collision rejection:** rejects path traversal (`..`), absolute paths (`/etc/passwd`), Windows drive prefixes (`C:`), backslashes, NUL bytes, and duplicate or case-colliding paths (`README.txt` vs `readme.txt`) before `extract_all` writes to disk (`SpinZip::UnsafePathError`).
-- **Symlink rejection:** `extract_all` refuses Unix symlink entries (`SpinZip::UnsafePathError`).
-- **Bounded streaming I/O:** `add_file` streams source files in 16 KiB chunks without buffering full files; `read_stream` and `extract_all` stream decompression while enforcing `max_entries` (default `1_000`), `max_uncompressed_bytes` (default `100 MiB`, per-entry on `read`/`read_stream` and cumulative on `extract_all`), and `max_ratio` (default `100:1`) so spoofed-header zip bombs fail before allocating full memory (`SpinZip::LimitExceededError`).
-- **Integrity verification:** checks local/central headers, CRC-32, and uncompressed byte counts (`SpinZip::FormatError`, `SpinZip::ChecksumError`).
+- **Links:** `extract_all` refuses symlink entries, and refuses to write through a link that is already in the destination (`SpinZip::UnsafePathError`). Don't let someone else change the destination while it runs.
+- **Whole files only:** `extract_all` and `SpinZip.write` replace a file once the new one is complete and checked, so a failure leaves the old one. `extract_all` replaces files of the same name, and files extracted before a failure stay.
+- **Bounded streaming I/O:** `add_file` streams source files in 16 KiB chunks without buffering full files; `read_stream` and `extract_all` stream decompression while enforcing `max_entries` (default `1_000`), `max_uncompressed_bytes` (default `100 MiB`, per-entry on `read`/`read_stream` and cumulative on `extract_all`), and `max_ratio` (default `100:1`, for entries over 1 MiB) so spoofed-header zip bombs fail before allocating full memory (`SpinZip::LimitExceededError`).
+- **Integrity verification:** checks that both headers name the same file, CRC-32, and uncompressed byte counts (`SpinZip::FormatError`, `SpinZip::ChecksumError`).
+
+`read` returns bytes: call `force_encoding("UTF-8")` on text. The writer refuses a name it already has.
 
 ## Scope
 
-In 0.1.0: PKWARE ZIP reading and writing (`STORED` and `DEFLATE`), UTF-8 filenames (flag bit 11), DOS timestamps, file and in-memory buffer APIs, bounded streaming extraction, and system `zip`/`unzip` interoperability.
+In 0.1.0: PKWARE ZIP reading and writing (`STORED` and `DEFLATE`), UTF-8 filenames (flag bit 11), DOS timestamps (kept in UTC), file and in-memory buffer APIs, bounded streaming extraction, and system `zip`/`unzip` interoperability.
 
 Left out: ZipCrypto/AES encryption, multi-disk spanning, ZIP64 >4 GiB archives (raises `SpinZip::UnsupportedError`), and in-place archive modification.
 

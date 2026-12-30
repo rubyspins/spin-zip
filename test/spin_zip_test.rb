@@ -190,6 +190,32 @@ begin
   end
   lim_dest = "#{tmp_dir}/lim_dest"
   puts "sec_cum_bytes=#{capture_err(SpinZip::LimitExceededError) { SpinZip.open_buffer(multi_zip, max_uncompressed_bytes: 100) { |z| z.extract_all(lim_dest) } }}"
+
+  # A link that is already in dest: nothing is written through it
+  outside = "#{tmp_dir}/outside"
+  linked = "#{tmp_dir}/linked"
+  FileUtils.mkdir_p([outside, linked])
+  File.binwrite("#{outside}/keep.txt", "mine")
+  File.symlink(outside, "#{linked}/docs")
+  File.symlink("#{outside}/keep.txt", "#{linked}/keep.txt")
+  through = SpinZip.build { |z| z.add_entry("docs/x.txt", "pwn", mtime: fixed_time) }
+  refused = capture_err(SpinZip::UnsafePathError) { SpinZip.open_buffer(through) { |z| z.extract_all(linked) } }
+  puts "link_dir=#{refused.include?("through a symlink")}:#{!File.exist?("#{outside}/x.txt")}"
+  SpinZip.open_buffer(SpinZip.build { |z| z.add_entry("keep.txt", "new", mtime: fixed_time) }) { |z| z.extract_all(linked) }
+  puts "link_file=#{File.binread("#{outside}/keep.txt")}:#{File.binread("#{linked}/keep.txt")}"
+
+  # A failure leaves the files that were there
+  damaged = SpinZip.build { |z| z.add_entry("src.txt", "hello", compression: :stored, mtime: fixed_time) }.sub("hello", "hellO")
+  puts "keep_extracted=#{capture_err(SpinZip::ChecksumError) { SpinZip.open_buffer(damaged) { |z| z.extract_all(tmp_dir) } }.start_with?("SpinZip::ChecksumError")}:#{File.binread(src)}"
+  puts "keep_archive=#{capture_err(ArgumentError) { SpinZip.write(zip_path) { |_z| raise ArgumentError, "mine" } }}:#{File.binread(zip_path) == written}"
+  puts "no_parts=#{Dir.children(tmp_dir).none? { |name| name.end_with?(".part") }}"
+
+  # Names: ~ is a letter like any other, and a path can't be a file and a directory
+  tilde = "#{tmp_dir}/tilde"
+  SpinZip.open_buffer(SpinZip.build { |z| z.add_entry("~$report.docx", "x", mtime: fixed_time) }) { |z| z.extract_all(tilde) }
+  puts "tilde=#{Dir.children(tilde).join(",")}"
+  both = SpinZip.build { |z| z.add_entry("a", "1", mtime: fixed_time).add_entry("a/b", "2", mtime: fixed_time) }
+  puts "file_and_dir=#{capture_err(SpinZip::UnsafePathError) { SpinZip.open_buffer(both) { |z| z.extract_all(tilde) } }.include?("both a file and a directory")}"
 ensure
   FileUtils.rm_rf(tmp_dir)
 end
@@ -241,3 +267,14 @@ puts "unsup_method=#{capture_err(SpinZip::UnsupportedError) { SpinZip.open_buffe
 puts "err_comp=#{capture_err(ArgumentError) { SpinZip.build { |z| z.add_entry("a.txt", "x", compression: :lzma) } }}"
 puts "err_write_path=#{capture_err(SpinZip::UnsafePathError) { SpinZip.build { |z| z.add_entry("../escape.txt", "x") } }}"
 puts "err_no_block=#{capture_err(ArgumentError) { SpinZip.build }}"
+puts "err_duplicate=#{capture_err(ArgumentError) { SpinZip.build { |z| z.add_entry("a.txt", "1").add_entry("a.txt", "2") } }}"
+puts "err_name_bytes=#{capture_err(ArgumentError) { SpinZip.build { |z| z.add_entry("\x83\x65.txt".b, "x") } }}"
+
+# The caller's Time stays as it is, and blank text is no bomb
+local = Time.new(2026, 7, 15, 9, 0, 0, "+09:00")
+blank = SpinZip.build { |z| z.add_entry("blank.txt", " " * 20_000, mtime: local) }
+puts "mtime_kept=#{local.utc_offset}:blank=#{SpinZip.open_buffer(blank) { |z| z.read("blank.txt").bytesize }}"
+
+# The local header has to name the same file
+renamed = SpinZip.build { |z| z.add_entry("safe.txt", "x", mtime: fixed_time) }.sub("safe.txt", "evil.txt")
+puts "sec_local_name=#{capture_err(SpinZip::FormatError) { SpinZip.open_buffer(renamed) { |z| z.read("safe.txt") } }}"

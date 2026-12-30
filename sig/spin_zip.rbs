@@ -12,6 +12,7 @@ module SpinZip
   def self.open_buffer: (String bytes, ?max_entries: Integer, ?max_uncompressed_bytes: Integer, ?max_ratio: Integer) -> Reader
                       | (String bytes, ?max_entries: Integer, ?max_uncompressed_bytes: Integer, ?max_ratio: Integer) { (Reader) -> untyped } -> untyped
   def self.open_source: (untyped source, Array[Integer] limits) -> Reader
+  def self.open_path: (String path, Array[Integer] limits) -> Reader
 
   class Error < StandardError
   end
@@ -64,6 +65,15 @@ module SpinZip
   module PathGuard
     def self.validate_entry_name: (String name) -> String
     def self.safe_extract_path: (String dest_dir, String entry_name) -> String
+    def self.refuse_links: (String dest_dir, String target) -> nil
+  end
+
+  module PartFile
+    MODE: Integer
+    self.@count: Integer
+
+    def self.replace: (String target) { (File) -> untyped } -> nil
+    def self.next_number: () -> Integer
   end
 
   class Entry
@@ -107,6 +117,7 @@ module SpinZip
     LOCAL_STATS_OFFSET: Integer
 
     @records: Array[String]
+    @names: Hash[String, bool]
 
     def initialize: (?File? file) -> void
     def bytes: () -> String
@@ -139,6 +150,7 @@ module SpinZip
     DEFAULT_MAX_UNCOMPRESSED_BYTES: Integer
     DEFAULT_MAX_RATIO: Integer
     STORED_CHUNK_SIZE: Integer
+    RATIO_FREE_BYTES: Integer
     SMALL_BUDGET_BYTES: Integer
     SMALL_INFLATE_SLICE: Integer
     NORMAL_INFLATE_SLICE: Integer
@@ -161,10 +173,12 @@ module SpinZip
     def stream_entry: (Entry entry, Integer max_bytes, Integer max_ratio) { (String) -> untyped } -> Integer
     def validate_entry_readable: (Entry entry, Integer max_bytes, Integer max_ratio) -> nil
     def locate_entry_data: (Entry entry) -> Integer
+    def check_local_name: (Entry entry, Integer length) -> Integer
     def decompress_entry: (Entry entry, Integer data_offset, StreamState state) { (String) -> untyped } -> nil
     def stream_stored: (Integer offset, StreamState state) { (String) -> untyped } -> nil
     def stream_deflate: (Integer offset, StreamState state) { (String) -> untyped } -> nil
     def feed_deflate_slices: (untyped inflater, Integer offset, StreamState state) { (String) -> untyped } -> nil
+    def inflate_block: (untyped inflater, String block, Integer slice_size, StreamState state) { (String) -> untyped } -> nil
     def record_chunk: (String chunk, StreamState state) -> nil
     def verify_integrity: (Entry entry, Integer total_out, Integer crc) -> nil
     def extract_one: (Entry entry, String target, Integer remaining, Integer max_ratio) -> Integer

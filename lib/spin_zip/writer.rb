@@ -22,6 +22,7 @@ module SpinZip
       @buffer = file.nil? ? "".dup.b : nil
       @offset = 0
       @records = []
+      @names = {}
       @finished = false
     end
 
@@ -32,8 +33,8 @@ module SpinZip
       raise ArgumentError, "entry data must be a String" unless data.is_a?(String)
       raise ArgumentError, "mtime must be a Time" unless mtime.is_a?(Time)
 
-      valid_name = PathGuard.validate_entry_name(name)
       method = resolve_compression(compression)
+      valid_name = claim_name(name)
       write_record(valid_name, data.b, method, mtime, Format::EXT_ATTR_FILE)
       self
     end
@@ -44,7 +45,7 @@ module SpinZip
       raise ArgumentError, "mtime must be a Time" unless mtime.is_a?(Time)
 
       dir_name = name.end_with?("/") ? name : "#{name}/"
-      valid_name = PathGuard.validate_entry_name(dir_name)
+      valid_name = claim_name(dir_name)
       write_record(valid_name, "".b, Entry::METHOD_STORED, mtime, Format::EXT_ATTR_DIR)
       self
     end
@@ -54,8 +55,8 @@ module SpinZip
       raise ArgumentError, "source_path must be a String" unless source_path.is_a?(String)
       raise ArgumentError, "mtime must be a Time" unless mtime.is_a?(Time)
 
-      valid_name = PathGuard.validate_entry_name(name)
       method = resolve_compression(compression)
+      valid_name = claim_name(name)
       stream_file_record(valid_name, source_path, method, mtime)
       self
     end
@@ -78,6 +79,17 @@ module SpinZip
     def ensure_open
       raise Error, "ZIP writer is already finished" if @finished
       raise UnsupportedError, "ZIP archive exceeds 65535 entries (ZIP64 unsupported)" if @records.length >= Format::MAX_U16
+    end
+
+    # A name that is safe, valid UTF-8, and not in the archive yet.
+    def claim_name(name)
+      valid = PathGuard.validate_entry_name(name)
+      text = valid.dup.force_encoding(Encoding::UTF_8)
+      raise ArgumentError, "entry name must be valid UTF-8" unless text.valid_encoding?
+      raise ArgumentError, "the archive already has an entry #{text}" if @names.key?(text)
+
+      @names[text] = true
+      text
     end
 
     def resolve_compression(compression)

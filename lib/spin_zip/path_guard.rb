@@ -16,11 +16,23 @@ module SpinZip
       validate_entry_name(entry_name)
       base = File.expand_path(dest_dir)
       clean = entry_name.end_with?("/") ? entry_name.byteslice(0, entry_name.bytesize - 1) || "" : entry_name
-      target = File.expand_path(clean, base)
+      target = File.expand_path("./#{clean}", base) # ./ because a leading ~ would name a home directory
       prefix = base.end_with?("/") ? base : "#{base}/"
-      raise UnsafePathError, "entry escapes destination directory: #{entry_name}" unless target == base || target.start_with?(prefix)
+      return target if target.start_with?(prefix) || (target == base && entry_name.end_with?("/"))
 
-      target
+      raise UnsafePathError, "entry escapes destination directory: #{entry_name}"
+    end
+
+    # Refuses a link that is already on the way from dest_dir to target: writing would follow it out.
+    def self.refuse_links(dest_dir, target)
+      base = File.expand_path(dest_dir)
+      current = File.dirname(target)
+      while current.bytesize > base.bytesize
+        raise UnsafePathError, "refusing to extract through a symlink: #{current}" if File.symlink?(current)
+
+        current = File.dirname(current)
+      end
+      nil
     end
 
     def self.check_unsafe_characters(name)
