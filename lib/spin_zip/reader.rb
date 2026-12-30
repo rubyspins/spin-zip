@@ -5,6 +5,15 @@ require "fileutils"
 require "zlib"
 
 module SpinZip
+  class StreamState
+    attr_accessor :bytes, :crc
+
+    def initialize
+      @bytes = 0
+      @crc = 0
+    end
+  end
+
   class Reader
     DEFAULT_MAX_ENTRIES = 1_000
     DEFAULT_MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
@@ -117,12 +126,10 @@ module SpinZip
     def stream_entry(entry, max_bytes, max_ratio, &)
       validate_entry_readable(entry, max_bytes, max_ratio)
       data_offset = locate_entry_data(entry)
-      state = [0, 0]
+      state = StreamState.new
       decompress_entry(entry, data_offset, state, [max_bytes, max_ratio], &)
-      total_out = state[0] || 0
-      crc = state[1] || 0
-      verify_integrity(entry, total_out, crc)
-      total_out
+      verify_integrity(entry, state.bytes, state.crc)
+      state.bytes
     end
 
     def validate_entry_readable(entry, max_bytes, max_ratio)
@@ -171,8 +178,8 @@ module SpinZip
         crc = Zlib.crc32(chunk, crc).to_i # strict: allow Zlib.crc32 returns Integer
         yield chunk
       end
-      state[0] = pos
-      state[1] = crc
+      state.bytes = pos
+      state.crc = crc
       nil
     end
 
@@ -206,10 +213,10 @@ module SpinZip
     end
 
     def consume_chunk(chunk, comp_size, max_bytes, max_ratio, state)
-      total_out = (state[0] || 0) + chunk.bytesize
+      total_out = state.bytes + chunk.bytesize
       check_limits(total_out, comp_size, max_bytes, max_ratio)
-      state[0] = total_out
-      state[1] = Zlib.crc32(chunk, state[1] || 0).to_i # strict: allow Zlib.crc32 returns Integer
+      state.bytes = total_out
+      state.crc = Zlib.crc32(chunk, state.crc).to_i # strict: allow Zlib.crc32 returns Integer
       yield chunk
       nil
     end
