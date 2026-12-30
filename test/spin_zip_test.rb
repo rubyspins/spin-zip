@@ -105,6 +105,14 @@ SpinZip.open_buffer(built) do |zip|
   puts "rt_raw=#{zip.read("raw.bin") == binary_payload}:comp=#{e_raw.compression}:crc=#{e_raw.crc32 == Zlib.crc32(binary_payload)}"
   puts "rt_utf8=#{zip.read(e_utf8) == utf8_payload.b}:utf8=#{e_utf8.utf8?}"
   puts "rt_empty=#{zip.read(e_empty).bytesize}:dir=#{e_dir.directory?}"
+  streamed = "".dup.b
+  chunks = 0
+  total = zip.read_stream(e_hello) do |chunk|
+    streamed << chunk
+    chunks += 1
+  end
+  puts "rt_stream=#{streamed == hello_payload.b}:total=#{total}:chunks_gt0=#{chunks > 0}"
+  puts "err_stream_block=#{capture_err(ArgumentError) { zip.read_stream("docs/hello.txt") }}"
 end
 
 SpinZip.open(StringIO.new(built)) do |zip|
@@ -150,6 +158,12 @@ begin
 
   symlink_zip = raw_zip([{ name: "bad_link", payload: "/etc/passwd", ext_attr: 0o120777 << 16 }])
   puts "sec_symlink=#{capture_err(SpinZip::UnsafePathError) { SpinZip.open_buffer(symlink_zip) { |z| z.extract_all(trav_dest) } }}"
+
+  dup_zip = raw_zip([{ name: "a.txt", payload: "first" }, { name: "a.txt", payload: "second" }])
+  puts "sec_dup=#{capture_err(SpinZip::UnsafePathError) { SpinZip.open_buffer(dup_zip) { |z| z.extract_all(trav_dest) } }}"
+
+  case_zip = raw_zip([{ name: "README.txt", payload: "upper" }, { name: "readme.txt", payload: "lower" }])
+  puts "sec_case=#{capture_err(SpinZip::UnsafePathError) { SpinZip.open_buffer(case_zip) { |z| z.extract_all(trav_dest) } }}"
 
   # Security: cumulative max_uncompressed_bytes on extract_all
   multi_zip = SpinZip.build do |z|

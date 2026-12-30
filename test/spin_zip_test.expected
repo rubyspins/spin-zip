@@ -20,6 +20,8 @@ rt_hello=true:comp=deflate:mtime=2026-07-15T14:32:46Z
 rt_raw=true:comp=stored:crc=true
 rt_utf8=true:utf8=true
 rt_empty=0:dir=true
+rt_stream=true:total=240:chunks_gt0=true
+err_stream_block=ArgumentError:read_stream requires a block
 sio_read=0:count=5
 write_ok=true:254:1317626892
 blockless_read=from disk payload
@@ -29,6 +31,8 @@ sec_traversal=SpinZip::UnsafePathError:entry name contains path traversal: ../ev
 sec_traversal_clean=true
 sec_abs=SpinZip::UnsafePathError:entry name must not be absolute: /etc/passwd
 sec_symlink=SpinZip::UnsafePathError:refusing to extract symlink: bad_link
+sec_dup=SpinZip::UnsafePathError:duplicate or case-colliding entry path: a.txt
+sec_case=SpinZip::UnsafePathError:duplicate or case-colliding entry path: readme.txt
 sec_cum_bytes=SpinZip::LimitExceededError:uncompressed size exceeds limit (40 bytes)
 sec_crc=SpinZip::ChecksumError:CRC-32 mismatch for a.txt (expected deadbeef, got 3610a686)
 sec_trunc=SpinZip::FormatError:truncated ZIP archive

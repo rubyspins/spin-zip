@@ -142,6 +142,7 @@ module SpinZip
     def find_entry: (String name) -> Entry?
     def []: (String name) -> Entry?
     def read: (Entry | String entry_or_name, ?max_bytes: Integer, ?max_ratio: Integer) -> String
+    def read_stream: (Entry | String entry_or_name, ?max_bytes: Integer, ?max_ratio: Integer) { (String) -> untyped } -> Integer
     def extract_all: (String dest_dir, ?max_ratio: Integer, ?max_uncompressed_bytes: Integer) -> String
     def read_slice: (Integer offset, Integer length) -> String
 

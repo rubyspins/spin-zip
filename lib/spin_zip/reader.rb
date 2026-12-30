@@ -55,18 +55,24 @@ module SpinZip
 
     def read(entry_or_name, max_bytes: max_uncompressed_bytes, max_ratio: default_max_ratio)
       out = "".dup.b
+      read_stream(entry_or_name, max_bytes:, max_ratio:) { |chunk| out << chunk }
+      out
+    end
+
+    def read_stream(entry_or_name, max_bytes: max_uncompressed_bytes, max_ratio: default_max_ratio)
+      raise ArgumentError, "read_stream requires a block" unless block_given?
+
       case entry_or_name
       when Entry
-        stream_entry(entry_or_name, max_bytes, max_ratio) { |chunk| out << chunk }
+        stream_entry(entry_or_name, max_bytes, max_ratio) { |chunk| yield chunk }
       when String
         found = find_entry(entry_or_name)
         raise Error, "entry not found: #{entry_or_name}" unless found.is_a?(Entry)
 
-        stream_entry(found, max_bytes, max_ratio) { |chunk| out << chunk }
+        stream_entry(found, max_bytes, max_ratio) { |chunk| yield chunk }
       else
         raise ArgumentError, "expected Entry or String"
       end
-      out
     end
 
     def extract_all(dest_dir, max_ratio: default_max_ratio, max_uncompressed_bytes: self.max_uncompressed_bytes)
@@ -245,10 +251,16 @@ module SpinZip
     end
 
     def validate_extract_targets(dest_dir)
+      seen = {}
       @entries.map do |entry|
         raise UnsafePathError, "refusing to extract symlink: #{entry.name}" if entry.symlink?
 
-        PathGuard.safe_extract_path(dest_dir, entry.name)
+        target = PathGuard.safe_extract_path(dest_dir, entry.name)
+        key = target.downcase
+        raise UnsafePathError, "duplicate or case-colliding entry path: #{entry.name}" if seen[key]
+
+        seen[key] = true
+        target
       end
     end
 
