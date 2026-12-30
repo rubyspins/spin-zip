@@ -222,14 +222,21 @@ def consumer_script(require_spelling, const_name)
   <<~RUBY
     require "#{require_spelling}"
     puts "version=\#{#{const_name}::VERSION}"
-    puts "ascii=\#{#{const_name}.label("ruby")}"
-    puts "unicode=\#{#{const_name}.label("ルビー ruby")}"
-    puts "tags=\#{#{const_name}.join_tags(["ruby", "", "ルビー", nil, "native"])}"
+    t = Time.utc(2026, 7, 15, 14, 32, 46)
+    bytes = #{const_name}.build do |zip|
+      zip.add_entry("manifest.json", '{"version":1}', mtime: t)
+      zip.add_entry("raw.bin", "hello", compression: :stored, mtime: t)
+    end
+    #{const_name}.open_buffer(bytes) do |zip|
+      puts "entries=\#{zip.entries.map(&:name).join(",")}"
+      puts "manifest=\#{zip.read("manifest.json")}"
+      puts "raw=\#{zip.read("raw.bin")}"
+    end
     begin
-      #{const_name}.label("   ")
-      puts "blank_error=missed"
-    rescue ArgumentError => e
-      puts "blank_error=\#{e.message}"
+      #{const_name}.build { |zip| zip.add_entry("../evil.txt", "x", mtime: t) }
+      puts "path_error=missed"
+    rescue #{const_name}::UnsafePathError => e
+      puts "path_error=\#{e.message}"
     end
   RUBY
 end
@@ -395,10 +402,10 @@ Dir.mktmpdir("spin-gem-verify-") do |tmp|
     ver = #{pkg[:const_name]}::VERSION
     raise "Expected version #{pkg[:version]}, got \#{ver}" unless ver == "#{pkg[:version]}"
     oid1 = #{pkg[:const_name]}.object_id
-    c1 = #{pkg[:const_name]}.init_count
+    c1 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     require "#{pkg[:require_name]}"
     oid2 = #{pkg[:const_name]}.object_id
-    c2 = #{pkg[:const_name]}.init_count
+    c2 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     raise "Expected same module object" unless oid1 == oid2
     raise "Expected single initialization (1), got \#{c1} -> \#{c2}" unless c1 == 1 && c2 == 1
   RUBY
@@ -412,10 +419,10 @@ Dir.mktmpdir("spin-gem-verify-") do |tmp|
     require "bundler/setup"
     require "#{pkg[:require_name]}"
     oid1 = #{pkg[:const_name]}.object_id
-    c1 = #{pkg[:const_name]}.init_count
+    c1 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     require "#{pkg[:gem_name]}"
     oid2 = #{pkg[:const_name]}.object_id
-    c2 = #{pkg[:const_name]}.init_count
+    c2 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     raise "Expected same module object" unless oid1 == oid2
     raise "Expected single initialization (1), got \#{c1} -> \#{c2}" unless c1 == 1 && c2 == 1
   RUBY

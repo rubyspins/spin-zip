@@ -1,126 +1,61 @@
-# spin-zip
+# SpinZip
 
-A minimal, dependency-free Ruby gem template that works on **CRuby** (via RubyGems and Bundler) and **Spinel** (via `spin` packages and native AOT compilation) from day one.
+Read and write ZIP archives with built-in zip-slip and zip-bomb protection — a CRuby and [Spinel](https://github.com/rubyspins/spinel) replacement for `rubyzip` and `zip_kit` using only Ruby's standard library (`zlib`, `stringio`, `fileutils`).
 
-Built on top of upstream Spinel's library workflow (`spin new mylib --lib`) with RubyGems packaging, dual-spelling `Bundler.require` support, single-initialization checks, and cross-runtime parity verification.
+```ruby
+# Gemfile: gem "spin-zip"
+require "spin_zip"
 
-## Quick start
+# Write to a file
+SpinZip.write("export.zip") do |zip|
+  zip.add_entry("manifest.json", '{"version":1}')
+  zip.add_file("docs/readme.txt", "/path/to/readme.txt")
+  zip.add_entry("raw.bin", bytes, compression: :stored)
+  zip.add_directory("assets")
+end
 
-### Option A: Create a sibling gem locally
+# Build in memory
+archive = SpinZip.build do |zip|
+  zip.add_entry("hello.txt", "world")
+end
 
-```sh
-./bin/new-gem spin-slug          # Ruby Spins family name
-# or any independent name:
-./bin/new-gem my-library
+# Read from a file, File handle, StringIO, or in-memory String
+SpinZip.open("export.zip", max_entries: 1_000, max_uncompressed_bytes: 100 * 1024 * 1024) do |zip|
+  zip.entries.each do |entry|
+    entry.name             # => "manifest.json"
+    entry.size             # uncompressed byte size
+    entry.compressed_size
+    entry.crc32
+    entry.directory?
+    content = zip.read(entry)
+  end
+  zip.extract_all("dest/", max_ratio: 100)
+end
+
+SpinZip.open_buffer(archive) { |zip| zip.read("hello.txt") } # => "world"
 ```
 
-`bin/new-gem` creates a clean sibling directory (`../spin-slug`) without touching this template checkout, copying `.git`, or inheriting credentials.
+## Security defaults
 
-### Option B: GitHub "Use this template"
+- **Zip-slip rejection:** rejects path traversal (`..`), absolute paths (`/etc/passwd`), Windows drive prefixes (`C:`), backslashes, and NUL bytes (`SpinZip::UnsafePathError`). Validates every entry before `extract_all` writes to disk.
+- **Symlink rejection:** `extract_all` refuses Unix symlink entries (`SpinZip::UnsafePathError`).
+- **Bounded decompression:** enforces `max_entries` (default `1_000`), `max_uncompressed_bytes` (default `100 MiB`, per-entry on `read` and cumulative on `extract_all`), and `max_ratio` (default `100:1`). Streams DEFLATE in small chunks so spoofed-header zip bombs fail before allocating full memory (`SpinZip::LimitExceededError`).
+- **Integrity verification:** checks local/central headers, CRC-32, and uncompressed byte counts (`SpinZip::FormatError`, `SpinZip::ChecksumError`).
 
-After creating your repository from this template and cloning it locally, run the one-time in-place rename:
+## Scope
 
-```sh
-./bin/new-gem --in-place spin-slug
-```
+In 0.1.0: PKWARE ZIP reading and writing (`STORED` and `DEFLATE`), UTF-8 filenames (flag bit 11), DOS timestamps, file and in-memory buffer APIs, bounded streaming extraction, and system `zip`/`unzip` interoperability.
 
-Then update the editable metadata in `spin-slug.gemspec`, `LICENSE`, and this `README.md`.
+Left out: ZipCrypto/AES encryption, multi-disk spanning, ZIP64 >4 GiB archives (raises `SpinZip::UnsupportedError`), and in-place archive modification.
 
-### Verify both runtimes
-
-```sh
-./bin/verify
-```
-
-To emit a machine-readable compatibility report (including gem version, source digest, compiler repository and full revision, target, platform, adapter, entry points, commands, separated `compile`/`load`/`behavior`/`unsupported_or_skipped` stages, and outcome):
+## Verify
 
 ```sh
-./bin/verify --spinel-root /path/to/spinel --report build/compat-report.json
-./bin/compat-report check build/compat-report.json --compiler-repo ... --compiler-rev ...
-./bin/compat-report table build/compat-report.json
+bundle install
+./bin/verify --index
+./bin/lint
+./bin/strict
 ```
-
-`bin/verify` exits nonzero if any tool is missing, compilation fails, or CRuby and Spinel disagree:
-
-1. Checks version agreement across `spin.toml`, `lib/spin_zip/version.rb`, and `spin-zip.gemspec`.
-2. Runs `ruby -Ilib test/spin_zip_test.rb` and `spin test` against the committed `test/spin_zip_test.expected` snapshot (never silently regenerating snapshots).
-3. Validates `sig/` with `rbs -I sig validate` and builds the same test with Spinel seeded from it (`--rbs sig --strict-rbs`, C compiled with `-DSP_RBS_CHECK`), against the same snapshot.
-4. Builds and installs the `.gem` into an isolated `GEM_HOME`/`GEM_PATH`, runs `bundle install --local` with a plain `Gemfile` (`gem "spin-zip"`, no `require:` override), asserts `Bundler.require` defines the exact constant and version, and checks both require orders execute initialization exactly once, and checks the installed gem ships `sig/spin_zip.rbs`.
-5. Scaffolds an independent sibling Spinel app (`spin new consumer && spin add spin-zip --path ...`), tests each literal `require` spelling via `spin run`, and compares stdout and exit status against the installed CRuby gem.
-
-### Lint
-
-`bin/lint` checks the code with the shared rules of [spin-lint](https://github.com/rubyspins/spin-lint), and `bin/lint -a` fixes what it safely can.
-
-### Strict mode
-
-`bin/strict` checks the files that say `# strict: true`: nothing in them may fall back to dynamic execution unless `sig/` declares it or a comment gives the reason. It needs Spinel on `PATH`. The [rules](https://github.com/rubyspins/spin-lint#strict-mode) are in spin-lint. To leave strict mode out, remove the comments.
-
-## Package layout (one implementation)
-
-| File | Responsibility |
-| --- | --- |
-| `lib/spin_zip.rb` | Canonical `SpinZip` implementation |
-| `lib/spin_zip/version.rb` | The version alone, so Bundler can read the gemspec before dependencies are installed |
-| `lib/spin-zip.rb` | `require_relative "spin_zip"` for plain `Bundler.require` |
-| `spin-zip.rb` | `require_relative "lib/spin_zip"` for `spin` package default `require "spin-zip"` |
-| `spin_zip.rb` | `require_relative "lib/spin_zip"` for explicit native `require "spin_zip"` |
-| `spin.toml` | Spinel package manifest (`[package]` name and version) |
-| `sig/spin_zip.rbs` | Handwritten RBS signatures for the public API, shipped in the gem |
-| `spin-zip.gemspec` | RubyGems package specification (works before first git commit) |
-| `test/spin_zip_test.rb` | Pure Spinel-compilable parity test (CRuby-only tooling stays in `bin/verify`) |
-
-For single-word gem names without hyphens (for example `mylib`), `bin/new-gem` omits the redundant hyphenated forwarding files automatically.
-
-## Type signatures (RBS)
-
-Every gem made from this template ships handwritten RBS signatures for its public API in `sig/spin_zip.rbs` (`bin/new-gem` renames it with the gem). Editors and type checkers that read RBS pick them up from the installed gem, and `bin/verify` needs the `rbs` gem (`gem install rbs`) to validate them.
-
-Spinel can take them too, with `--rbs`. It trusts a signature and emits native code from it, so a wrong signature is a wrong native program. Build with `--strict-rbs`: it refuses a build where the code contradicts a signature or silently drops one, which a plain `--rbs` build ignores. `-DSP_RBS_CHECK` in the C flags also aborts when a value reaches a signed slot with another type at run time. `bin/verify` builds the parity test that way:
-
-```sh
-spinel --strict-require --rbs sig --strict-rbs --cc="cc -DSP_RBS_CHECK" -I lib test/spin_zip_test.rb -o build/test/spin_zip_test_rbs
-```
-
-Conventions, from the Ruby Spins gems that adopted RBS:
-
-- Write the signature from the code, and change both together. Keep the run-time checks in the code: a signed build still passes nil and values whose type is known only at run time.
-- In Spinel, `untyped` (and a union such as `:a | :b`) pins a slot to a boxed value. An interface (`_Database`) or a generic method (`[T]`) is left to Spinel's own inference. Describe a dependency without signatures by an interface of the methods you call.
-- Where `--strict-rbs` refuses a value that comes out of an untyped source (a database row, a header), convert it at the source (`.to_i`) when the value stays the same, or declare the slot `untyped`.
-- `spinel_rbs_extract sig` prints the seed each signature becomes.
-
-## Compatibility & tested revisions
-
-Report only verified combinations here. Distinguish upstream `matz/spinel` releases from fork builds.
-
-| Runtime | Revision / tag | OS & arch | Compiler | Verified checks |
-| --- | --- | --- | --- | --- |
-| CRuby | `4.0.10` (`a704b7cd95`) | macOS arm64 | — | Direct test, isolated gem install, `Bundler.require`, dual-order load |
-| Spinel (fork pin) | `2026.11.29+5440` (`2cee0d012074`) | macOS arm64 | Apple clang 17.0.0 | `spin test`, sibling `--path` and `--git` consumer apps |
-| Spinel (upstream release) | `2026.12.22.1` (`955e161b4b8b`) | Linux amd64, macOS arm64 | System `cc` | Configured in `.spinel-version` (verified in CI) |
-
-### Upstream Spinel references (pinned to `2026.12.22.1`)
-
-- [Library workflow (`docs/spin.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/spin.md#starting-a-library)
-- [Limitations (`docs/limitations.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/limitations.md)
-- [`require` resolution (`docs/require.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/require.md)
-- [Upstream contribution guidance (`CONTRIBUTING.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/CONTRIBUTING.md)
-
-### Known gaps
-
-- `spin` resolves package root requires relative to the package root, while RubyGems/Bundler resolves from `lib/`. Keeping the thin root and `lib/` forwarding files bridges both worlds with one implementation.
-- Dynamic `require` expressions and runtime `$LOAD_PATH` mutations are unsupported under Spinel AOT (`--strict-require` / `spin build`); keep every `require` literal.
-- Publishing to `spin-index` stays manual.
-
-## Releasing
-
-Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: it pushes the gem to RubyGems and creates the GitHub release from `CHANGELOG.md`, so the two never drift.
-
-Before the first release:
-
-1. Add a [pending trusted publisher](https://rubygems.org/profile/oidc/pending_trusted_publishers) for the gem: this repository, workflow `release.yml`, no environment.
-2. Set the repository variable `RUBYGEMS_OWNER` to the account ID that page shows: `gh variable set RUBYGEMS_OWNER --body ID`. RubyGems refuses to create a gem without it.
-3. Set the repository's topics on GitHub, so people can find it: `ruby`, `spinel` and two or three words for what the gem does, for example `gh repo edit --add-topic ruby,spinel,cache`.
 
 ## License
 

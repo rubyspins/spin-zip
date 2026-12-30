@@ -24,7 +24,10 @@ jobs:
       - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1
         with:
           ruby-version: ${{ github.event_name == 'schedule' && '4.0' || '4.1' }}
-      - run: set -o pipefail; ruby --enable-frozen-string-literal -Ilib test/spin_zip_test.rb | diff test/spin_zip_test.expected -
+      - run: |
+          set -o pipefail
+          ruby --enable-frozen-string-literal -Ilib test/spin_zip_test.rb | diff test/spin_zip_test.expected -
+          ruby --enable-frozen-string-literal -Ilib test/interop_test.rb | diff test/interop_test.expected -
 
   verify:
     name: Verify (${{ matrix.os }})
