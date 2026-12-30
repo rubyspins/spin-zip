@@ -14,10 +14,33 @@ path_empty=SpinZip::UnsafePathError:entry name must not be empty
 entry=hello.txt:12:10:deflate:false:false:false:true
 symlink=true:false:stored
 dir=true:false:true
-built_sig=4034b50
-built_bytes=530
-built_crc=447481760
-write_ok=true:149:986157340
+built_bytes=815:crc=2767822229
+read_names=docs/,docs/hello.txt,raw.bin,日本語/café.txt,empty.txt
+rt_hello=true:comp=deflate:mtime=2026-07-15T14:32:46Z
+rt_raw=true:comp=stored:crc=true
+rt_utf8=true:utf8=true
+rt_empty=0:dir=true
+sio_read=0:count=5
+write_ok=true:254:1317626892
+blockless_read=from disk payload
+extracted_src=from disk payload
+extracted_nested=alpha
+sec_traversal=SpinZip::UnsafePathError:entry name contains path traversal: ../evil.txt
+sec_traversal_clean=true
+sec_abs=SpinZip::UnsafePathError:entry name must not be absolute: /etc/passwd
+sec_symlink=SpinZip::UnsafePathError:refusing to extract symlink: bad_link
+sec_cum_bytes=SpinZip::LimitExceededError:uncompressed size exceeds limit (40 bytes)
+sec_crc=SpinZip::ChecksumError:CRC-32 mismatch for a.txt (expected deadbeef, got 3610a686)
+sec_trunc=SpinZip::FormatError:truncated ZIP archive
+sec_deflate=SpinZip::FormatError:corrupt deflate stream
+sec_max_entries=SpinZip::LimitExceededError:archive has 3 entries (max 2)
+sec_max_bytes=SpinZip::LimitExceededError:uncompressed size exceeds limit (200 bytes)
+sec_bomb_ratio=SpinZip::LimitExceededError:compression ratio exceeds limit (100:1)
+sec_spoof_bomb=SpinZip::LimitExceededError:uncompressed size exceeds limit (50000 bytes)
+unsup_enc=SpinZip::UnsupportedError:encrypted ZIP entries are not supported: secret.txt
+unsup_multidisk=SpinZip::UnsupportedError:multi-disk ZIP archives are not supported
+unsup_zip64=SpinZip::UnsupportedError:ZIP64 archives are not supported
+unsup_method=SpinZip::UnsupportedError:unsupported compression method 12 for a.txt
 err_comp=ArgumentError:unsupported compression: :lzma (expected :deflate or :stored)
 err_write_path=SpinZip::UnsafePathError:entry name contains path traversal: ../escape.txt
 err_no_block=ArgumentError:SpinZip.build requires a block
