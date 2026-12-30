@@ -117,7 +117,10 @@ module SpinZip
     def stream_entry(entry, max_bytes, max_ratio, &)
       validate_entry_readable(entry, max_bytes, max_ratio)
       data_offset = locate_entry_data(entry)
-      total_out, crc = decompress_entry(entry, data_offset, max_bytes, max_ratio, &)
+      state = [0, 0]
+      decompress_entry(entry, data_offset, state, [max_bytes, max_ratio], &)
+      total_out = state[0] || 0
+      crc = state[1] || 0
       verify_integrity(entry, total_out, crc)
       total_out
     end
@@ -145,15 +148,18 @@ module SpinZip
       data_offset
     end
 
-    def decompress_entry(entry, data_offset, max_bytes, max_ratio, &)
+    def decompress_entry(entry, data_offset, state, limits, &)
+      max_bytes = limits[0] || 0
+      max_ratio = limits[1] || 0
       if entry.compression_method == Entry::METHOD_STORED
-        stream_stored(data_offset, entry.compressed_size, max_bytes, &)
+        stream_stored(data_offset, entry.compressed_size, max_bytes, state, &)
       else
-        stream_deflate(data_offset, entry.compressed_size, max_bytes, max_ratio, &)
+        stream_deflate(data_offset, entry.compressed_size, [max_bytes, max_ratio], state, &)
       end
+      nil
     end
 
-    def stream_stored(offset, length, max_bytes)
+    def stream_stored(offset, length, max_bytes, state)
       pos = 0
       crc = 0
       while pos < length
@@ -165,16 +171,19 @@ module SpinZip
         crc = Zlib.crc32(chunk, crc).to_i # strict: allow Zlib.crc32 returns Integer
         yield chunk
       end
-      [pos, crc]
+      state[0] = pos
+      state[1] = crc
+      nil
     end
 
-    def stream_deflate(offset, comp_size, max_bytes, max_ratio, &)
+    def stream_deflate(offset, comp_size, limits, state, &)
+      max_bytes = limits[0] || 0
+      max_ratio = limits[1] || 0
       inflater = Zlib::Inflate.new(-Zlib::MAX_WBITS)
-      state = [0, 0]
       feed_deflate_slices(inflater, [offset, comp_size, max_bytes, max_ratio], state, &)
       tail = inflater.finish.to_s.b
       consume_chunk(tail, comp_size, max_bytes, max_ratio, state, &) unless tail.empty?
-      state
+      nil
     rescue Zlib::Error
       raise FormatError, "corrupt deflate stream"
     ensure

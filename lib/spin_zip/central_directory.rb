@@ -8,8 +8,8 @@ module SpinZip
 
       eocd_offset = locate_eocd(reader, total_size)
       check_zip64_locator(reader, eocd_offset)
-      total_entries, cd_size, cd_offset = parse_eocd(reader, eocd_offset, max_entries)
-      parse_entries(reader.read_at(cd_offset, cd_size), total_entries)
+      eocd = parse_eocd(reader, eocd_offset, max_entries)
+      parse_entries(reader.read_at(int_at(eocd, 2), int_at(eocd, 1)), int_at(eocd, 0))
     end
 
     def self.locate_eocd(reader, total_size)

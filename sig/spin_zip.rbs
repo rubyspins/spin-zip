@@ -137,7 +137,7 @@ module SpinZip
     def stream_entry: (Entry entry, Integer max_bytes, Integer max_ratio) { (String) -> untyped } -> Integer
     def validate_entry_readable: (Entry entry, Integer max_bytes, Integer max_ratio) -> nil
     def locate_entry_data: (Entry entry) -> Integer
-    def decompress_entry: (Entry entry, Integer data_offset, Integer max_bytes, Integer max_ratio) { (String) -> untyped } -> Array[Integer]
+    def decompress_entry: (Entry entry, Integer data_offset, Array[Integer] state, Array[Integer] limits) { (String) -> untyped } -> nil
     def verify_integrity: (Entry entry, Integer total_out, Integer crc) -> nil
     def extract_one: (Entry entry, String target, Integer remaining, Integer max_ratio) -> Integer
     def write_extracted_file: (Entry entry, String target, Integer remaining, Integer max_ratio) -> Integer
