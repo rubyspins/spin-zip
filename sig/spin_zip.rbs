@@ -95,7 +95,17 @@ module SpinZip
     def utf8?: () -> bool
   end
 
+  class WriteTotals
+    attr_accessor raw_size: Integer
+    attr_accessor crc: Integer
+
+    def initialize: () -> void
+  end
+
   class Writer
+    STREAM_CHUNK_SIZE: Integer
+    LOCAL_STATS_OFFSET: Integer
+
     @records: Array[String]
 
     def initialize: (?File? file) -> void

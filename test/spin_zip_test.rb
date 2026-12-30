@@ -124,17 +124,35 @@ tmp_dir = Dir.mktmpdir("spin-zip-rt-").to_s
 begin
   src = "#{tmp_dir}/src.txt"
   File.binwrite(src, "from disk payload")
+  large_payload = (0...1200).map { |idx| "row-#{idx}:chunk-#{(idx * 7919) % 10_000}\n" }.join.b
+  large_src = "#{tmp_dir}/large.txt"
+  File.binwrite(large_src, large_payload)
+  empty_src = "#{tmp_dir}/empty.txt"
+  File.binwrite(empty_src, "")
   zip_path = "#{tmp_dir}/archive.zip"
   returned = SpinZip.write(zip_path) do |zip|
     zip.add_file("imported/src.txt", src, mtime: fixed_time)
+    zip.add_file("imported/large_deflate.txt", large_src, mtime: fixed_time)
+    zip.add_file("imported/large_stored.txt", large_src, compression: :stored, mtime: fixed_time)
+    zip.add_file("imported/empty.txt", empty_src, mtime: fixed_time)
     zip.add_entry("nested/a.txt", "alpha", compression: :stored, mtime: fixed_time)
   end
   written = File.binread(zip_path)
   puts "write_ok=#{returned == zip_path}:#{written.bytesize}:#{Zlib.crc32(written)}"
 
+  # Also test streaming add_file into in-memory SpinZip.build
+  built_from_file = SpinZip.build do |zip|
+    zip.add_file("mem/large.txt", large_src, mtime: fixed_time)
+    zip.add_file("mem/stored.txt", src, compression: :stored, mtime: fixed_time)
+  end
+  SpinZip.open_buffer(built_from_file) do |zip|
+    puts "build_add_file=#{zip.read("mem/large.txt") == large_payload}:#{zip.read("mem/stored.txt") == "from disk payload".b}"
+  end
+
   # Blockless open + close
   reader = SpinZip.open(zip_path)
   puts "blockless_read=#{reader.read("imported/src.txt")}"
+  puts "streamed_large=#{reader.read("imported/large_deflate.txt") == large_payload}:#{reader.read("imported/large_stored.txt") == large_payload}:#{reader.read("imported/empty.txt").bytesize}"
   reader.close
 
   # Open from File handle + extract_all

@@ -23,8 +23,10 @@ rt_empty=0:dir=true
 rt_stream=true:total=240:chunks_gt0=true
 err_stream_block=ArgumentError:read_stream requires a block
 sio_read=0:count=5
-write_ok=true:254:1317626892
+write_ok=true:29699:3624745811
+build_add_file=true:true
 blockless_read=from disk payload
+streamed_large=true:true:0
 extracted_src=from disk payload
 extracted_nested=alpha
 sec_traversal=SpinZip::UnsafePathError:entry name contains path traversal: ../evil.txt

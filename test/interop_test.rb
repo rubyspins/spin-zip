@@ -16,11 +16,16 @@ Dir.mktmpdir("spin-zip-interop-") do |tmp|
   text_data = "Ruby Spins ZIP interoperability test\n" * 50
 
   # 1. Archive created by SpinZip -> verified and extracted by system `unzip`
+  large_src = File.join(tmp, "large_src.txt")
+  large_data = (0...1000).map { |idx| "interop-#{idx}:val-#{(idx * 7919) % 10_000}\n" }.join.b
+  File.binwrite(large_src, large_data)
+
   spin_zip_path = File.join(tmp, "from_spin.zip")
   SpinZip.write(spin_zip_path) do |zip|
     zip.add_directory("nested/sub", mtime: fixed_time)
     zip.add_entry("nested/sub/text.txt", text_data, mtime: fixed_time)
     zip.add_entry("binary.dat", binary_data, compression: :stored, mtime: fixed_time)
+    zip.add_file("streamed/large.txt", large_src, mtime: fixed_time)
     zip.add_entry("café.txt", "naïve résumé", mtime: fixed_time)
     zip.add_entry("empty.txt", "", mtime: fixed_time)
   end
@@ -32,6 +37,7 @@ Dir.mktmpdir("spin-zip-interop-") do |tmp|
 
   raise "text mismatch" unless File.binread(File.join(unzip_dir, "nested/sub/text.txt")) == text_data.b
   raise "binary mismatch" unless File.binread(File.join(unzip_dir, "binary.dat")) == binary_data
+  raise "streamed large mismatch" unless File.binread(File.join(unzip_dir, "streamed/large.txt")) == large_data
   raise "utf8 mismatch" unless File.binread(File.join(unzip_dir, "café.txt")) == "naïve résumé".b
   raise "empty mismatch" unless File.binread(File.join(unzip_dir, "empty.txt")) == "".b
 

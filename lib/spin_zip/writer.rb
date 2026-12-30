@@ -4,7 +4,19 @@
 require "zlib"
 
 module SpinZip
+  class WriteTotals
+    attr_accessor :raw_size, :crc
+
+    def initialize
+      @raw_size = 0
+      @crc = 0
+    end
+  end
+
   class Writer
+    STREAM_CHUNK_SIZE = 16_384
+    LOCAL_STATS_OFFSET = 14
+
     def initialize(file = nil)
       @file = file
       @buffer = file.nil? ? "".dup.b : nil
@@ -38,10 +50,14 @@ module SpinZip
     end
 
     def add_file(name, source_path, compression: :deflate, mtime: read_file_mtime(source_path))
+      ensure_open
       raise ArgumentError, "source_path must be a String" unless source_path.is_a?(String)
+      raise ArgumentError, "mtime must be a Time" unless mtime.is_a?(Time)
 
-      data = File.binread(source_path)
-      add_entry(name, data, compression:, mtime:)
+      valid_name = PathGuard.validate_entry_name(name)
+      method = resolve_compression(compression)
+      stream_file_record(valid_name, source_path, method, mtime)
+      self
     end
 
     def finish
@@ -93,6 +109,75 @@ module SpinZip
         name_bytes,
         [method, dos_time || 0, dos_date || 0, crc, payload.bytesize, raw.bytesize, ext_attr, header_offset]
       )
+    end
+
+    def stream_file_record(name, source_path, method, mtime)
+      name_bytes = name.b
+      raise UnsupportedError, "entry name exceeds 65535 bytes" if name_bytes.bytesize > Format::MAX_U16
+
+      dos_time, dos_date = DosTime.encode(mtime)
+      header_offset = @offset
+      check_u32(header_offset, "archive offset exceeds 32-bit ZIP limit (ZIP64 unsupported)")
+      write_local_header(name_bytes, "".b, [method, dos_time || 0, dos_date || 0, 0, 0])
+      data_start = @offset
+      totals = stream_file_body(source_path, method)
+      comp_size = @offset - data_start
+      check_entry_limits(totals.raw_size, comp_size, header_offset)
+      patch_local_stats(header_offset, totals.crc, comp_size, totals.raw_size)
+      @records << build_central_header(
+        name_bytes,
+        [method, dos_time || 0, dos_date || 0, totals.crc, comp_size, totals.raw_size, Format::EXT_ATTR_FILE, header_offset]
+      )
+    end
+
+    def stream_file_body(source_path, method)
+      totals = WriteTotals.new
+      if method == Entry::METHOD_DEFLATE
+        stream_deflate_file(source_path, totals)
+      else
+        stream_stored_file(source_path, totals)
+      end
+      totals
+    end
+
+    def each_file_chunk(source_path, totals)
+      File.open(source_path, "rb") do |file|
+        while (chunk = file.read(STREAM_CHUNK_SIZE))
+          bytes = chunk.b
+          totals.raw_size += bytes.bytesize
+          totals.crc = Zlib.crc32(bytes, totals.crc).to_i # strict: allow Zlib.crc32 returns Integer
+          yield bytes
+        end
+      end
+      nil
+    end
+
+    def stream_stored_file(source_path, totals) = each_file_chunk(source_path, totals) { |bytes| write_bytes(bytes) }
+
+    def stream_deflate_file(source_path, totals)
+      deflater = Zlib::Deflate.new(Zlib::DEFAULT_COMPRESSION, -Zlib::MAX_WBITS)
+      each_file_chunk(source_path, totals) do |bytes|
+        out = deflater.deflate(bytes).to_s.b
+        write_bytes(out) unless out.empty?
+      end
+      tail = deflater.finish.to_s.b
+      write_bytes(tail) unless tail.empty?
+      nil
+    ensure
+      deflater.close if deflater && !deflater.closed?
+    end
+
+    def patch_local_stats(header_offset, crc, comp_size, raw_size)
+      patch = [crc, comp_size, raw_size].pack("VVV")
+      pos = header_offset + LOCAL_STATS_OFFSET
+      if @file
+        @file.seek(pos)
+        @file.write(patch)
+        @file.seek(@offset)
+      elsif @buffer
+        @buffer[pos, 12] = patch
+      end
+      nil
     end
 
     def check_entry_limits(raw_size, comp_size, header_offset)
