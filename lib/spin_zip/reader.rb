@@ -84,7 +84,7 @@ module SpinZip
       dest_dir
     end
 
-    def read_at(offset, length)
+    def read_slice(offset, length)
       return "".b if length <= 0
       raise FormatError, "unexpected end of ZIP archive" if offset < 0 || offset + length > @total_size
 
@@ -149,7 +149,7 @@ module SpinZip
     end
 
     def locate_entry_data(entry)
-      header = read_at(entry.local_header_offset, Format::LOCAL_HEADER_SIZE)
+      header = read_slice(entry.local_header_offset, Format::LOCAL_HEADER_SIZE)
       vals = CentralDirectory.unpack_ints(header.unpack(Format::LOCAL_PACK))
       raise FormatError, "invalid local file header signature for #{entry.name}" unless vals[0] == Format::LOCAL_HEADER_SIG
 
@@ -175,7 +175,7 @@ module SpinZip
       while pos < length
         remaining = length - pos
         chunk_len = remaining < STORED_CHUNK_SIZE ? remaining : STORED_CHUNK_SIZE
-        chunk = read_at(offset + pos, chunk_len)
+        chunk = read_slice(offset + pos, chunk_len)
         pos += chunk.bytesize
         raise LimitExceededError, "uncompressed size exceeds limit (#{state.max_bytes} bytes)" if pos > state.max_bytes
 
@@ -187,11 +187,14 @@ module SpinZip
       nil
     end
 
-    def stream_deflate(offset, state, &)
+    def stream_deflate(offset, state)
       inflater = Zlib::Inflate.new(-Zlib::MAX_WBITS)
-      feed_deflate_slices(inflater, offset, state, &)
+      feed_deflate_slices(inflater, offset, state) { |chunk| yield chunk }
       tail = inflater.finish.to_s.b
-      consume_chunk(tail, state, &) unless tail.empty?
+      unless tail.empty?
+        record_chunk(tail, state)
+        yield tail
+      end
       nil
     rescue Zlib::Error
       raise FormatError, "corrupt deflate stream"
@@ -199,26 +202,29 @@ module SpinZip
       inflater.close if inflater && !inflater.closed?
     end
 
-    def feed_deflate_slices(inflater, offset, state, &)
+    def feed_deflate_slices(inflater, offset, state)
       comp_size = state.comp_size
       slice_size = state.max_bytes < SMALL_BUDGET_BYTES ? SMALL_INFLATE_SLICE : NORMAL_INFLATE_SLICE
       pos = 0
       while pos < comp_size
         remaining = comp_size - pos
         len = remaining < slice_size ? remaining : slice_size
-        slice = read_at(offset + pos, len)
+        slice = read_slice(offset + pos, len)
         pos += len
-        inflater.inflate(slice) { |chunk| consume_chunk(chunk.to_s.b, state, &) }
+        inflater.inflate(slice) do |raw|
+          chunk = raw.to_s.b
+          record_chunk(chunk, state)
+          yield chunk
+        end
       end
       nil
     end
 
-    def consume_chunk(chunk, state)
+    def record_chunk(chunk, state)
       total_out = state.bytes + chunk.bytesize
       check_limits(total_out, state.comp_size, state.max_bytes, state.max_ratio)
       state.bytes = total_out
       state.crc = Zlib.crc32(chunk, state.crc).to_i # strict: allow Zlib.crc32 returns Integer
-      yield chunk
       nil
     end
 

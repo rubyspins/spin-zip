@@ -15,7 +15,7 @@ module SpinZip
       max_tail = Format::EOCD_MIN_SIZE + Format::MAX_COMMENT_SIZE
       tail_len = total_size < max_tail ? total_size : max_tail
       tail_start = total_size - tail_len
-      tail = reader.read_at(tail_start, tail_len)
+      tail = reader.read_slice(tail_start, tail_len)
       search_pos = tail_len - Format::EOCD_MIN_SIZE
 
       while search_pos >= 0
@@ -33,13 +33,13 @@ module SpinZip
 
     def self.check_zip64_locator(reader, eocd_offset)
       return if eocd_offset < 20
-      return unless reader.read_at(eocd_offset - 20, 4) == Format::ZIP64_LOCATOR_SIG_BYTES
+      return unless reader.read_slice(eocd_offset - 20, 4) == Format::ZIP64_LOCATOR_SIG_BYTES
 
       raise UnsupportedError, "ZIP64 archives are not supported"
     end
 
     def self.parse_eocd_and_entries(reader, eocd_offset, max_entries)
-      vals = unpack_ints(reader.read_at(eocd_offset, Format::EOCD_MIN_SIZE).unpack(Format::EOCD_PACK))
+      vals = unpack_ints(reader.read_slice(eocd_offset, Format::EOCD_MIN_SIZE).unpack(Format::EOCD_PACK))
       disk_num = int_at(vals, 1)
       cd_disk = int_at(vals, 2)
       disk_entries = int_at(vals, 3)
@@ -48,7 +48,7 @@ module SpinZip
       cd_offset = int_at(vals, 6)
       validate_eocd(disk_num, cd_disk, disk_entries, total_entries, max_entries)
       validate_bounds(total_entries, cd_size, cd_offset, eocd_offset)
-      parse_entries(reader.read_at(cd_offset, cd_size), total_entries)
+      parse_entries(reader.read_slice(cd_offset, cd_size), total_entries)
     end
 
     def self.validate_eocd(disk_num, cd_disk, disk_entries, total_entries, max_entries)
