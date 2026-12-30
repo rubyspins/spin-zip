@@ -8,8 +8,7 @@ module SpinZip
 
       eocd_offset = locate_eocd(reader, total_size)
       check_zip64_locator(reader, eocd_offset)
-      eocd = parse_eocd(reader, eocd_offset, max_entries)
-      parse_entries(reader.read_at(int_at(eocd, 2), int_at(eocd, 1)), int_at(eocd, 0))
+      parse_eocd_and_entries(reader, eocd_offset, max_entries)
     end
 
     def self.locate_eocd(reader, total_size)
@@ -38,7 +37,7 @@ module SpinZip
       raise UnsupportedError, "ZIP64 archives are not supported"
     end
 
-    def self.parse_eocd(reader, eocd_offset, max_entries)
+    def self.parse_eocd_and_entries(reader, eocd_offset, max_entries)
       vals = unpack_ints(reader.read_at(eocd_offset, Format::EOCD_MIN_SIZE).unpack(Format::EOCD_PACK))
       disk_num = int_at(vals, 1)
       cd_disk = int_at(vals, 2)
@@ -48,7 +47,7 @@ module SpinZip
       cd_offset = int_at(vals, 6)
       validate_eocd(disk_num, cd_disk, disk_entries, total_entries, max_entries)
       validate_bounds(total_entries, cd_size, cd_offset, eocd_offset)
-      [total_entries, cd_size, cd_offset]
+      parse_entries(reader.read_at(cd_offset, cd_size), total_entries)
     end
 
     def self.validate_eocd(disk_num, cd_disk, disk_entries, total_entries, max_entries)
@@ -125,7 +124,7 @@ module SpinZip
 
     def self.int_at(vals, idx) = vals[idx] || 0
 
-    private_class_method :locate_eocd, :check_zip64_locator, :parse_eocd, :validate_eocd, :validate_bounds,
+    private_class_method :locate_eocd, :check_zip64_locator, :parse_eocd_and_entries, :validate_eocd, :validate_bounds,
       :parse_entries, :parse_one, :check_entry_zip64, :extract_name, :decode_name,
       :build_entry, :int_at
   end

@@ -6,9 +6,13 @@ require "zlib"
 
 module SpinZip
   class StreamState
+    attr_reader :comp_size, :max_bytes, :max_ratio
     attr_accessor :bytes, :crc
 
-    def initialize
+    def initialize(comp_size, max_bytes, max_ratio)
+      @comp_size = comp_size
+      @max_bytes = max_bytes
+      @max_ratio = max_ratio
       @bytes = 0
       @crc = 0
     end
@@ -126,8 +130,8 @@ module SpinZip
     def stream_entry(entry, max_bytes, max_ratio, &)
       validate_entry_readable(entry, max_bytes, max_ratio)
       data_offset = locate_entry_data(entry)
-      state = StreamState.new
-      decompress_entry(entry, data_offset, state, [max_bytes, max_ratio], &)
+      state = StreamState.new(entry.compressed_size, max_bytes, max_ratio)
+      decompress_entry(entry, data_offset, state, &)
       verify_integrity(entry, state.bytes, state.crc)
       state.bytes
     end
@@ -155,25 +159,24 @@ module SpinZip
       data_offset
     end
 
-    def decompress_entry(entry, data_offset, state, limits, &)
-      max_bytes = limits[0] || 0
-      max_ratio = limits[1] || 0
+    def decompress_entry(entry, data_offset, state, &)
       if entry.compression_method == Entry::METHOD_STORED
-        stream_stored(data_offset, entry.compressed_size, max_bytes, state, &)
+        stream_stored(data_offset, state, &)
       else
-        stream_deflate(data_offset, entry.compressed_size, [max_bytes, max_ratio], state, &)
+        stream_deflate(data_offset, state, &)
       end
       nil
     end
 
-    def stream_stored(offset, length, max_bytes, state)
+    def stream_stored(offset, state)
       pos = 0
       crc = 0
+      length = state.comp_size
       while pos < length
         chunk_len = [STORED_CHUNK_SIZE, length - pos].min
         chunk = read_at(offset + pos, chunk_len)
         pos += chunk.bytesize
-        raise LimitExceededError, "uncompressed size exceeds limit (#{max_bytes} bytes)" if pos > max_bytes
+        raise LimitExceededError, "uncompressed size exceeds limit (#{state.max_bytes} bytes)" if pos > state.max_bytes
 
         crc = Zlib.crc32(chunk, crc).to_i # strict: allow Zlib.crc32 returns Integer
         yield chunk
@@ -183,13 +186,11 @@ module SpinZip
       nil
     end
 
-    def stream_deflate(offset, comp_size, limits, state, &)
-      max_bytes = limits[0] || 0
-      max_ratio = limits[1] || 0
+    def stream_deflate(offset, state, &)
       inflater = Zlib::Inflate.new(-Zlib::MAX_WBITS)
-      feed_deflate_slices(inflater, [offset, comp_size, max_bytes, max_ratio], state, &)
+      feed_deflate_slices(inflater, offset, state, &)
       tail = inflater.finish.to_s.b
-      consume_chunk(tail, comp_size, max_bytes, max_ratio, state, &) unless tail.empty?
+      consume_chunk(tail, state, &) unless tail.empty?
       nil
     rescue Zlib::Error
       raise FormatError, "corrupt deflate stream"
@@ -197,24 +198,22 @@ module SpinZip
       inflater.close if inflater && !inflater.closed?
     end
 
-    def feed_deflate_slices(inflater, params, state, &)
-      offset = params[0] || 0
-      comp_size = params[1] || 0
-      max_bytes = params[2] || 0
-      max_ratio = params[3] || 0
-      slice_size = max_bytes < SMALL_BUDGET_BYTES ? SMALL_INFLATE_SLICE : NORMAL_INFLATE_SLICE
+    def feed_deflate_slices(inflater, offset, state, &)
+      comp_size = state.comp_size
+      slice_size = state.max_bytes < SMALL_BUDGET_BYTES ? SMALL_INFLATE_SLICE : NORMAL_INFLATE_SLICE
       pos = 0
       while pos < comp_size
         len = [slice_size, comp_size - pos].min
         slice = read_at(offset + pos, len)
         pos += len
-        inflater.inflate(slice) { |chunk| consume_chunk(chunk.to_s.b, comp_size, max_bytes, max_ratio, state, &) }
+        inflater.inflate(slice) { |chunk| consume_chunk(chunk.to_s.b, state, &) }
       end
+      nil
     end
 
-    def consume_chunk(chunk, comp_size, max_bytes, max_ratio, state)
+    def consume_chunk(chunk, state)
       total_out = state.bytes + chunk.bytesize
-      check_limits(total_out, comp_size, max_bytes, max_ratio)
+      check_limits(total_out, state.comp_size, state.max_bytes, state.max_ratio)
       state.bytes = total_out
       state.crc = Zlib.crc32(chunk, state.crc).to_i # strict: allow Zlib.crc32 returns Integer
       yield chunk
