@@ -29,6 +29,7 @@ SpinZip.open("export.zip", max_entries: 1_000, max_uncompressed_bytes: 100 * 102
     entry.directory?
     content = zip.read(entry)
   end
+  zip.read_stream("manifest.json") { |chunk| process(chunk) }
   zip.extract_all("dest/", max_ratio: 100)
 end
 
@@ -37,9 +38,9 @@ SpinZip.open_buffer(archive) { |zip| zip.read("hello.txt") } # => "world"
 
 ## Security defaults
 
-- **Zip-slip rejection:** rejects path traversal (`..`), absolute paths (`/etc/passwd`), Windows drive prefixes (`C:`), backslashes, and NUL bytes (`SpinZip::UnsafePathError`). Validates every entry before `extract_all` writes to disk.
+- **Zip-slip & collision rejection:** rejects path traversal (`..`), absolute paths (`/etc/passwd`), Windows drive prefixes (`C:`), backslashes, NUL bytes, and duplicate or case-colliding paths (`README.txt` vs `readme.txt`) before `extract_all` writes to disk (`SpinZip::UnsafePathError`).
 - **Symlink rejection:** `extract_all` refuses Unix symlink entries (`SpinZip::UnsafePathError`).
-- **Bounded decompression:** enforces `max_entries` (default `1_000`), `max_uncompressed_bytes` (default `100 MiB`, per-entry on `read` and cumulative on `extract_all`), and `max_ratio` (default `100:1`). Streams DEFLATE in small chunks so spoofed-header zip bombs fail before allocating full memory (`SpinZip::LimitExceededError`).
+- **Bounded streaming I/O:** `add_file` streams source files in 16 KiB chunks without buffering full files; `read_stream` and `extract_all` stream decompression while enforcing `max_entries` (default `1_000`), `max_uncompressed_bytes` (default `100 MiB`, per-entry on `read`/`read_stream` and cumulative on `extract_all`), and `max_ratio` (default `100:1`) so spoofed-header zip bombs fail before allocating full memory (`SpinZip::LimitExceededError`).
 - **Integrity verification:** checks local/central headers, CRC-32, and uncompressed byte counts (`SpinZip::FormatError`, `SpinZip::ChecksumError`).
 
 ## Scope
