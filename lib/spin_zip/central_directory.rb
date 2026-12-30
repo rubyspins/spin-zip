@@ -6,7 +6,7 @@ module SpinZip
     def self.parse(reader, total_size, max_entries)
       raise FormatError, "truncated ZIP archive" if total_size < Format::EOCD_MIN_SIZE
 
-      eocd_offset = locate_eocd(reader, total_size)
+      eocd_offset = locate_eocd(reader, total_size).to_i
       check_zip64_locator(reader, eocd_offset)
       parse_eocd_and_entries(reader, eocd_offset, max_entries)
     end
@@ -18,13 +18,13 @@ module SpinZip
       search_pos = tail_len - Format::EOCD_MIN_SIZE
 
       while search_pos >= 0
-        pos = tail.rindex(Format::EOCD_SIG_BYTES, search_pos)
-        break unless pos
+        found = tail.rindex(Format::EOCD_SIG_BYTES, search_pos)
+        break unless found.is_a?(Integer)
 
-        comment_len = tail.byteslice(pos + 20, 2)&.unpack1("v").to_i # strict: allow unpack1 returns Integer
-        return tail_start + pos if pos + Format::EOCD_MIN_SIZE + comment_len == tail_len
+        comment_len = tail.byteslice(found + 20, 2)&.unpack1("v").to_i # strict: allow unpack1 returns Integer
+        return tail_start + found if found + Format::EOCD_MIN_SIZE + comment_len == tail_len
 
-        search_pos = pos - 1
+        search_pos = found - 1
       end
 
       raise FormatError, "end of central directory signature not found"
