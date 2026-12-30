@@ -173,7 +173,8 @@ module SpinZip
       crc = 0
       length = state.comp_size
       while pos < length
-        chunk_len = [STORED_CHUNK_SIZE, length - pos].min
+        remaining = length - pos
+        chunk_len = remaining < STORED_CHUNK_SIZE ? remaining : STORED_CHUNK_SIZE
         chunk = read_at(offset + pos, chunk_len)
         pos += chunk.bytesize
         raise LimitExceededError, "uncompressed size exceeds limit (#{state.max_bytes} bytes)" if pos > state.max_bytes
@@ -203,7 +204,8 @@ module SpinZip
       slice_size = state.max_bytes < SMALL_BUDGET_BYTES ? SMALL_INFLATE_SLICE : NORMAL_INFLATE_SLICE
       pos = 0
       while pos < comp_size
-        len = [slice_size, comp_size - pos].min
+        remaining = comp_size - pos
+        len = remaining < slice_size ? remaining : slice_size
         slice = read_at(offset + pos, len)
         pos += len
         inflater.inflate(slice) { |chunk| consume_chunk(chunk.to_s.b, state, &) }

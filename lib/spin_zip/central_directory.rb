@@ -12,7 +12,8 @@ module SpinZip
     end
 
     def self.locate_eocd(reader, total_size)
-      tail_len = [total_size, Format::EOCD_MIN_SIZE + Format::MAX_COMMENT_SIZE].min
+      max_tail = Format::EOCD_MIN_SIZE + Format::MAX_COMMENT_SIZE
+      tail_len = total_size < max_tail ? total_size : max_tail
       tail_start = total_size - tail_len
       tail = reader.read_at(tail_start, tail_len)
       search_pos = tail_len - Format::EOCD_MIN_SIZE
