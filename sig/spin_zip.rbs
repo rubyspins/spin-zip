@@ -5,6 +5,9 @@
 module SpinZip
   VERSION: String
 
+  def self.write: (String path) { (Writer) -> untyped } -> String
+  def self.build: () { (Writer) -> untyped } -> String
+
   class Error < StandardError
   end
 
@@ -21,6 +24,28 @@ module SpinZip
   end
 
   class UnsupportedError < Error
+  end
+
+  module Format
+    LOCAL_HEADER_SIG: Integer
+    CENTRAL_HEADER_SIG: Integer
+    EOCD_SIG: Integer
+    EOCD_SIG_BYTES: String
+    ZIP64_LOCATOR_SIG_BYTES: String
+    LOCAL_HEADER_SIZE: Integer
+    CENTRAL_HEADER_SIZE: Integer
+    EOCD_MIN_SIZE: Integer
+    MAX_COMMENT_SIZE: Integer
+    VERSION_NEEDED: Integer
+    VERSION_MADE_BY_UNIX: Integer
+    FLAG_UTF8: Integer
+    EXT_ATTR_FILE: Integer
+    EXT_ATTR_DIR: Integer
+    MAX_U16: Integer
+    MAX_U32: Integer
+    LOCAL_PACK: String
+    CENTRAL_PACK: String
+    EOCD_PACK: String
   end
 
   module DosTime
@@ -63,5 +88,16 @@ module SpinZip
     def symlink?: () -> bool
     def encrypted?: () -> bool
     def utf8?: () -> bool
+  end
+
+  class Writer
+    @records: Array[String]
+
+    def initialize: (?File? file) -> void
+    def bytes: () -> String
+    def add_entry: (String name, String data, ?compression: Symbol, ?mtime: Time) -> self
+    def add_directory: (String name, ?mtime: Time) -> self
+    def add_file: (String name, String source_path, ?compression: Symbol, ?mtime: Time) -> self
+    def finish: () -> Integer
   end
 end

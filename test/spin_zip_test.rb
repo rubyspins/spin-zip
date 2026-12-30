@@ -41,3 +41,33 @@ puts "symlink=#{link.symlink?}:#{link.directory?}:#{link.compression}"
 dir_flags = SpinZip::Entry.pack_header_flags(0x0801, (3 << 8) | 20, 0o040755 << 16)
 dir = SpinZip::Entry.new("sub/", [0, 0, 0, 0, 0], t, dir_flags)
 puts "dir=#{dir.directory?}:#{dir.symlink?}:#{dir.encrypted?}"
+
+# Writer: SpinZip.build & SpinZip.write
+require "tmpdir"
+fixed_time = Time.utc(2026, 7, 15, 14, 32, 46)
+built = SpinZip.build do |zip|
+  zip.add_directory("docs", mtime: fixed_time)
+  zip.add_entry("docs/hello.txt", "hello world " * 20, mtime: fixed_time)
+  zip.add_entry("raw.bin", "\x00\x01\x02\xff".b, compression: :stored, mtime: fixed_time)
+  zip.add_entry("café.txt", "naïve résumé", mtime: fixed_time)
+  zip.add_entry("empty.txt", "", mtime: fixed_time)
+end
+puts "built_sig=#{built.byteslice(0, 4).unpack1("V").to_s(16)}"
+puts "built_bytes=#{built.bytesize}"
+puts "built_crc=#{Zlib.crc32(built)}"
+
+Dir.mktmpdir("spin-zip-w-") do |tmp|
+  tmp_dir = tmp.to_s
+  src = File.join(tmp_dir, "src.txt")
+  File.binwrite(src, "from disk payload")
+  out = File.join(tmp_dir, "archive.zip")
+  returned = SpinZip.write(out) do |zip|
+    zip.add_file("imported/src.txt", src, mtime: fixed_time)
+  end
+  written = File.binread(out)
+  puts "write_ok=#{returned == out}:#{written.bytesize}:#{Zlib.crc32(written)}"
+end
+
+puts "err_comp=#{capture_err(ArgumentError) { SpinZip.build { |z| z.add_entry("a.txt", "x", compression: :lzma) } }}"
+puts "err_write_path=#{capture_err(SpinZip::UnsafePathError) { SpinZip.build { |z| z.add_entry("../escape.txt", "x") } }}"
+puts "err_no_block=#{capture_err(ArgumentError) { SpinZip.build }}"
