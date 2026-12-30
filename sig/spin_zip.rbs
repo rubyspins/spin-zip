@@ -1,23 +1,187 @@
 # Public signatures of SpinZip, written by hand, and shipped in the gem.
-#
-# They describe what the code does, not what we would like it to do: a Spinel build with
-# `--rbs sig` trusts them and emits native code from them, so a wrong signature here is a
-# wrong program there. Keep them in step with lib/: bin/verify validates them with
-# `rbs -I sig validate` and builds the parity test with them under `--strict-rbs` and
-# `-DSP_RBS_CHECK`.
-#
-# A parameter the code checks itself stays typed for its callers, and the check stays in
-# the code: label still raises ArgumentError for nil, which every signed slot accepts.
+# A Spinel build with `--rbs sig` trusts them, so keep them in step with lib/:
+# bin/verify validates them with `rbs -I sig validate` and builds the parity test
+# with `--strict-rbs` and `-DSP_RBS_CHECK`.
 module SpinZip
   VERSION: String
 
-  # How many times the library body has run (1 once loaded, whatever the require order).
-  def self.init_count: () -> Integer
+  def self.write: (String path) { (Writer) -> untyped } -> String
+  def self.build: () { (Writer) -> untyped } -> String
+  def self.open: (untyped source, ?max_entries: Integer, ?max_uncompressed_bytes: Integer, ?max_ratio: Integer) -> Reader
+               | (untyped source, ?max_entries: Integer, ?max_uncompressed_bytes: Integer, ?max_ratio: Integer) { (Reader) -> untyped } -> untyped
+  def self.open_buffer: (String bytes, ?max_entries: Integer, ?max_uncompressed_bytes: Integer, ?max_ratio: Integer) -> Reader
+                      | (String bytes, ?max_entries: Integer, ?max_uncompressed_bytes: Integer, ?max_ratio: Integer) { (Reader) -> untyped } -> untyped
+  def self.open_source: (untyped source, Array[Integer] limits) -> Reader
+  def self.open_path: (String path, Array[Integer] limits) -> Reader
 
-  # The name trimmed and upcased, with "!". Raises ArgumentError for nil or a blank name.
-  def self.label: (String name) -> String
+  class Error < StandardError
+  end
 
-  # The non-empty tags, trimmed, joined with separator. nil tags are skipped. Raises
-  # ArgumentError unless tags is an Array.
-  def self.join_tags: (Array[untyped] tags, ?String separator) -> String
+  class FormatError < Error
+  end
+
+  class ChecksumError < Error
+  end
+
+  class UnsafePathError < Error
+  end
+
+  class LimitExceededError < Error
+  end
+
+  class UnsupportedError < Error
+  end
+
+  module Format
+    LOCAL_HEADER_SIG: Integer
+    CENTRAL_HEADER_SIG: Integer
+    EOCD_SIG: Integer
+    EOCD_SIG_BYTES: String
+    ZIP64_LOCATOR_SIG_BYTES: String
+    LOCAL_HEADER_SIZE: Integer
+    CENTRAL_HEADER_SIZE: Integer
+    EOCD_MIN_SIZE: Integer
+    MAX_COMMENT_SIZE: Integer
+    VERSION_NEEDED: Integer
+    VERSION_MADE_BY_UNIX: Integer
+    FLAG_UTF8: Integer
+    EXT_ATTR_FILE: Integer
+    EXT_ATTR_DIR: Integer
+    MAX_U16: Integer
+    MAX_U32: Integer
+    LOCAL_PACK: String
+    CENTRAL_PACK: String
+    EOCD_PACK: String
+  end
+
+  module DosTime
+    MIN_YEAR: Integer
+    MAX_YEAR: Integer
+
+    def self.encode: (Time time) -> Array[Integer]
+    def self.decode: (Integer dos_time, Integer dos_date) -> Time
+  end
+
+  module PathGuard
+    def self.validate_entry_name: (String name) -> String
+    def self.safe_extract_path: (String dest_dir, String entry_name) -> String
+    def self.refuse_links: (String dest_dir, String target) -> nil
+  end
+
+  module PartFile
+    MODE: Integer
+    self.@count: Integer
+
+    def self.replace: (String target) { (File) -> untyped } -> nil
+    def self.next_number: () -> Integer
+  end
+
+  class Entry
+    METHOD_STORED: Integer
+    METHOD_DEFLATE: Integer
+    HOST_UNIX: Integer
+    MODE_MASK: Integer
+    MODE_DIR: Integer
+    MODE_SYMLINK: Integer
+
+    attr_reader name: String
+    attr_reader size: Integer
+    attr_reader compressed_size: Integer
+    attr_reader crc32: Integer
+    attr_reader compression_method: Integer
+    attr_reader mtime: Time
+    attr_reader local_header_offset: Integer
+
+    def self.pack_header_flags: (Integer flags, Integer version_made_by, Integer external_attributes) -> Integer
+
+    def initialize: (String name, Array[Integer] metrics, Time mtime, Integer header_flags) -> void
+    def flags: () -> Integer
+    def version_made_by: () -> Integer
+    def unix_mode: () -> Integer
+    def compression: () -> Symbol
+    def directory?: () -> bool
+    def symlink?: () -> bool
+    def encrypted?: () -> bool
+    def utf8?: () -> bool
+  end
+
+  class WriteTotals
+    attr_accessor raw_size: Integer
+    attr_accessor crc: Integer
+
+    def initialize: () -> void
+  end
+
+  class Writer
+    STREAM_CHUNK_SIZE: Integer
+    LOCAL_STATS_OFFSET: Integer
+
+    @records: Array[String]
+    @names: Hash[String, bool]
+
+    def initialize: (?File? file) -> void
+    def bytes: () -> String
+    def add_entry: (String name, String data, ?compression: Symbol, ?mtime: Time) -> self
+    def add_directory: (String name, ?mtime: Time) -> self
+    def add_file: (String name, String source_path, ?compression: Symbol, ?mtime: Time) -> self
+    def finish: () -> Integer
+  end
+
+  module CentralDirectory
+    def self.parse: (Reader reader, Integer total_size, Integer max_entries) -> Array[Entry]
+    def self.unpack_ints: (Array[untyped] fields) -> Array[Integer]
+    def self.locate_eocd: (Reader reader, Integer total_size) -> Integer
+    def self.check_zip64_locator: (Reader reader, Integer eocd_offset) -> nil
+    def self.parse_eocd_and_entries: (Reader reader, Integer eocd_offset, Integer max_entries) -> Array[Entry]
+  end
+
+  class StreamState
+    attr_reader comp_size: Integer
+    attr_reader max_bytes: Integer
+    attr_reader max_ratio: Integer
+    attr_accessor bytes: Integer
+    attr_accessor crc: Integer
+
+    def initialize: (Integer comp_size, Integer max_bytes, Integer max_ratio) -> void
+  end
+
+  class Reader
+    DEFAULT_MAX_ENTRIES: Integer
+    DEFAULT_MAX_UNCOMPRESSED_BYTES: Integer
+    DEFAULT_MAX_RATIO: Integer
+    STORED_CHUNK_SIZE: Integer
+    RATIO_FREE_BYTES: Integer
+    SMALL_BUDGET_BYTES: Integer
+    SMALL_INFLATE_SLICE: Integer
+    NORMAL_INFLATE_SLICE: Integer
+
+    @limits: Array[Integer]
+
+    attr_reader entries: Array[Entry]
+
+    def initialize: (?file: File?, ?buffer: String?, ?ownership: Symbol, ?limits: Array[Integer]) -> void
+    def close: () -> nil
+    def find_entry: (String name) -> Entry?
+    def []: (String name) -> Entry?
+    def read: (Entry | String entry_or_name, ?max_bytes: Integer, ?max_ratio: Integer) -> String
+    def read_stream: (Entry | String entry_or_name, ?max_bytes: Integer, ?max_ratio: Integer) { (String) -> untyped } -> Integer
+    def extract_all: (String dest_dir, ?max_ratio: Integer, ?max_uncompressed_bytes: Integer) -> String
+    def read_slice: (Integer offset, Integer length) -> String
+
+    private
+
+    def stream_entry: (Entry entry, Integer max_bytes, Integer max_ratio) { (String) -> untyped } -> Integer
+    def validate_entry_readable: (Entry entry, Integer max_bytes, Integer max_ratio) -> nil
+    def locate_entry_data: (Entry entry) -> Integer
+    def check_local_name: (Entry entry, Integer length) -> Integer
+    def decompress_entry: (Entry entry, Integer data_offset, StreamState state) { (String) -> untyped } -> nil
+    def stream_stored: (Integer offset, StreamState state) { (String) -> untyped } -> nil
+    def stream_deflate: (Integer offset, StreamState state) { (String) -> untyped } -> nil
+    def feed_deflate_slices: (untyped inflater, Integer offset, StreamState state) { (String) -> untyped } -> nil
+    def inflate_block: (untyped inflater, String block, Integer slice_size, StreamState state) { (String) -> untyped } -> nil
+    def record_chunk: (String chunk, StreamState state) -> nil
+    def verify_integrity: (Entry entry, Integer total_out, Integer crc) -> nil
+    def extract_one: (Entry entry, String target, Integer remaining, Integer max_ratio) -> Integer
+    def write_extracted_file: (Entry entry, String target, Integer remaining, Integer max_ratio) -> Integer
+  end
 end
