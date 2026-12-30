@@ -1,23 +1,67 @@
 # Public signatures of SpinZip, written by hand, and shipped in the gem.
-#
-# They describe what the code does, not what we would like it to do: a Spinel build with
-# `--rbs sig` trusts them and emits native code from them, so a wrong signature here is a
-# wrong program there. Keep them in step with lib/: bin/verify validates them with
-# `rbs -I sig validate` and builds the parity test with them under `--strict-rbs` and
-# `-DSP_RBS_CHECK`.
-#
-# A parameter the code checks itself stays typed for its callers, and the check stays in
-# the code: label still raises ArgumentError for nil, which every signed slot accepts.
+# A Spinel build with `--rbs sig` trusts them, so keep them in step with lib/:
+# bin/verify validates them with `rbs -I sig validate` and builds the parity test
+# with `--strict-rbs` and `-DSP_RBS_CHECK`.
 module SpinZip
   VERSION: String
 
-  # How many times the library body has run (1 once loaded, whatever the require order).
-  def self.init_count: () -> Integer
+  class Error < StandardError
+  end
 
-  # The name trimmed and upcased, with "!". Raises ArgumentError for nil or a blank name.
-  def self.label: (String name) -> String
+  class FormatError < Error
+  end
 
-  # The non-empty tags, trimmed, joined with separator. nil tags are skipped. Raises
-  # ArgumentError unless tags is an Array.
-  def self.join_tags: (Array[untyped] tags, ?String separator) -> String
+  class ChecksumError < Error
+  end
+
+  class UnsafePathError < Error
+  end
+
+  class LimitExceededError < Error
+  end
+
+  class UnsupportedError < Error
+  end
+
+  module DosTime
+    MIN_YEAR: Integer
+    MAX_YEAR: Integer
+
+    def self.encode: (Time time) -> Array[Integer]
+    def self.decode: (Integer dos_time, Integer dos_date) -> Time
+  end
+
+  module PathGuard
+    def self.validate_entry_name: (String name) -> String
+    def self.safe_extract_path: (String dest_dir, String entry_name) -> String
+  end
+
+  class Entry
+    METHOD_STORED: Integer
+    METHOD_DEFLATE: Integer
+    HOST_UNIX: Integer
+    MODE_MASK: Integer
+    MODE_DIR: Integer
+    MODE_SYMLINK: Integer
+
+    attr_reader name: String
+    attr_reader size: Integer
+    attr_reader compressed_size: Integer
+    attr_reader crc32: Integer
+    attr_reader compression_method: Integer
+    attr_reader mtime: Time
+    attr_reader local_header_offset: Integer
+
+    def self.pack_header_flags: (Integer flags, Integer version_made_by, Integer external_attributes) -> Integer
+
+    def initialize: (String name, Array[Integer] metrics, Time mtime, Integer header_flags) -> void
+    def flags: () -> Integer
+    def version_made_by: () -> Integer
+    def unix_mode: () -> Integer
+    def compression: () -> Symbol
+    def directory?: () -> bool
+    def symlink?: () -> bool
+    def encrypted?: () -> bool
+    def utf8?: () -> bool
+  end
 end
